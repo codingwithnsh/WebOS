@@ -1,5 +1,5 @@
-﻿# ApexOS
-What if your browser was an operating system? 
+# ApexOS
+What if your browser was an operating system?
 ApexOS is a browser-based operating system that replicates the desktop experience. It includes apps, windows, multitasking, and system tools. All these features run on the web.
 
 ---
@@ -14,7 +14,7 @@ ApexOS is a browser-based operating system that replicates the desktop experienc
 ### 3. Apex Browser:
   <img width="1918" height="907" alt="image" src="https://github.com/user-attachments/assets/dd2382db-80c2-49f2-98c6-9d3bcdf82c19" />
 
-### 4. Retro Snake Game: 
+### 4. Retro Snake Game:
   <img width="426" height="240" alt="snake-retro" src="https://github.com/user-attachments/assets/e9bfa843-29f8-445e-ad47-2add01888070" />
 
 ---
@@ -44,6 +44,7 @@ Click on the Launch button [above](#try-it) to start instantly.....
 - Built-in applications and tools
 - Integrated Music Player
 - Task Manager for monitoring running apps
+- Focus Timer, Password Generator, File Search, Markdown Preview, and Color Studio utilities
 - Modern and responsive user interface
 - Runs entirely in the browser with no installation required
 - Completely Open Sourced

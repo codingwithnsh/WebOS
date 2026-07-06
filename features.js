@@ -22,6 +22,19 @@
     };
 
     whenReady(() => {
+        const imageIconPattern = /\.(png|svg|jpe?g|gif|webp)$/i;
+        const renderAppIcon = (icon, title, size = 24, fallbackSize = 18) => {
+            if (typeof icon === 'string' && imageIconPattern.test(icon)) {
+                return `<img src="${icon}" alt="${title}" style="width:${size}px;height:${size}px;object-fit:contain;border-radius:4px">`;
+            }
+            return `<span style="width:${size}px;height:${size}px;display:inline-flex;align-items:center;justify-content:center;font-size:${fallbackSize}px;line-height:1">${icon || '⚙️'}</span>`;
+        };
+        const attachWindowCleanup = (win, cleanup) => {
+            const winObj = wm.windows.find(w => w.element === win);
+            if (winObj) winObj.onClose = cleanup;
+            return winObj;
+        };
+
         // --- Helper: Add/Remove Desktop Icon without touching internal arrays ---
         System.addDesktopIcon = function(appKey) {
             try {
@@ -45,7 +58,7 @@
                 icon.style.top = `${(ICON_GRID.topOffset||60) + Math.floor(desktopIcons.children.length/6) * (ICON_GRID.height||130)}px`;
                 icon.style.zIndex = 150;
 
-                const iconHtml = app.icon && typeof app.icon === 'string' && app.icon.endsWith('.png') ? `<img src="${app.icon}" alt="${app.title||appKey}" style="pointer-events:none; width:54px; height:54px;">` : `<div style="font-size:3em">${app.icon || '⚙️'}</div>`;
+                const iconHtml = renderAppIcon(app.icon, app.title || appKey, 54, 30);
                 icon.innerHTML = `
                     <div class="icon-graphic" style="display:flex; align-items:center; justify-content:center; width:64px; height:64px; background:rgba(255,255,255,0.05); border-radius:12px;">${iconHtml}</div>
                     <div class="icon-label">${app.title || appKey}</div>
@@ -90,7 +103,7 @@
                 const isInstalled = !!installed[item.key];
                 html += `
                     <div style="background:rgba(255,255,255,0.03); padding:10px; border-radius:8px; text-align:center;">
-                        <div style="font-size:2em">${item.icon.endsWith('.png') ? `<img src='${item.icon}' style='width:48px;height:48px'/>` : item.icon}</div>
+                        <div style="display:flex; justify-content:center; align-items:center; height:48px">${renderAppIcon(item.icon, item.title, 40, 22)}</div>
                         <div style="margin-top:8px">${item.title}</div>
                         <div style="margin-top:8px">
                             <button style='padding:6px 8px; cursor:pointer' data-app='${item.key}'>${isInstalled? 'Uninstall' : 'Install'}</button>
@@ -612,9 +625,416 @@
             })();
         };
 
+        Apps.pomodoro = Apps.pomodoro || { title: 'Focus Timer', icon: 'assets/clock.png' };
+        Apps.pomodoro.launch = function() {
+            const winId = `pomodoro-${Date.now()}`;
+            const saved = Kernel.Registry.get('HKCU\\Software\\Pomodoro', {
+                workMinutes: 25,
+                breakMinutes: 5
+            });
+            const win = wm.createWindow('Focus Timer', `
+                <div style="padding:14px; color:white; display:flex; flex-direction:column; gap:12px; height:100%">
+                    <div style="font-size:0.85em; opacity:0.65">Pomodoro focus sessions with automatic break switching.</div>
+                    <div id="${winId}-display" style="font-size:3.4em; text-align:center; padding:20px 0">25:00</div>
+                    <div style="display:grid; grid-template-columns:repeat(2, 1fr); gap:10px">
+                        <label style="display:flex; flex-direction:column; gap:6px">
+                            <span style="font-size:0.8em; opacity:0.7">Work minutes</span>
+                            <input id="${winId}-work" type="number" min="1" max="180" value="${saved.workMinutes || 25}" style="background:rgba(0,0,0,0.25); color:white; border:1px solid #333; padding:8px; border-radius:8px">
+                        </label>
+                        <label style="display:flex; flex-direction:column; gap:6px">
+                            <span style="font-size:0.8em; opacity:0.7">Break minutes</span>
+                            <input id="${winId}-break" type="number" min="1" max="180" value="${saved.breakMinutes || 5}" style="background:rgba(0,0,0,0.25); color:white; border:1px solid #333; padding:8px; border-radius:8px">
+                        </label>
+                    </div>
+                    <div style="display:flex; gap:8px">
+                        <button id="${winId}-start">Start</button>
+                        <button id="${winId}-pause">Pause</button>
+                        <button id="${winId}-reset">Reset</button>
+                    </div>
+                    <div id="${winId}-phase" style="opacity:0.75">Ready to focus</div>
+                </div>
+            `, 420, 380, 'pomodoro');
+
+            const display = win.querySelector(`#${winId}-display`);
+            const phase = win.querySelector(`#${winId}-phase`);
+            const workInput = win.querySelector(`#${winId}-work`);
+            const breakInput = win.querySelector(`#${winId}-break`);
+            let timer = null;
+            let isRunning = false;
+            let isBreak = false;
+            let remaining = Math.max(1, parseInt(workInput.value, 10) || 25) * 60;
+
+            const persist = () => {
+                Kernel.Registry.set('HKCU\\Software\\Pomodoro', {
+                    workMinutes: Math.max(1, parseInt(workInput.value, 10) || 25),
+                    breakMinutes: Math.max(1, parseInt(breakInput.value, 10) || 5)
+                });
+            };
+
+            const render = () => {
+                const mins = Math.floor(remaining / 60).toString().padStart(2, '0');
+                const secs = (remaining % 60).toString().padStart(2, '0');
+                display.textContent = `${mins}:${secs}`;
+                phase.textContent = isBreak ? 'Break time' : 'Focus time';
+            };
+
+            const finishPhase = () => {
+                isBreak = !isBreak;
+                const nextMinutes = isBreak ? parseInt(breakInput.value, 10) || 5 : parseInt(workInput.value, 10) || 25;
+                remaining = Math.max(1, nextMinutes) * 60;
+                System.notify(isBreak ? 'Break started' : 'Focus session started', 'info');
+                render();
+            };
+
+            const tick = () => {
+                if (remaining <= 0) {
+                    finishPhase();
+                    return;
+                }
+                remaining--;
+                render();
+                if (remaining <= 0) {
+                    System.notify(isBreak ? 'Break complete' : 'Focus session complete', 'success');
+                    finishPhase();
+                }
+            };
+
+            const start = () => {
+                if (timer) return;
+                isRunning = true;
+                timer = setInterval(tick, 1000);
+                phase.textContent = isBreak ? 'Break time' : 'Focus time';
+                persist();
+            };
+
+            const pause = () => {
+                if (timer) {
+                    clearInterval(timer);
+                    timer = null;
+                }
+                isRunning = false;
+                phase.textContent = 'Paused';
+            };
+
+            const reset = () => {
+                pause();
+                isBreak = false;
+                remaining = Math.max(1, parseInt(workInput.value, 10) || 25) * 60;
+                render();
+            };
+
+            workInput.onchange = () => {
+                persist();
+                if (!isRunning) reset();
+            };
+            breakInput.onchange = persist;
+            win.querySelector(`#${winId}-start`).onclick = start;
+            win.querySelector(`#${winId}-pause`).onclick = pause;
+            win.querySelector(`#${winId}-reset`).onclick = reset;
+
+            render();
+            attachWindowCleanup(win, () => {
+                if (timer) clearInterval(timer);
+            });
+        };
+
+        Apps.passgen = Apps.passgen || { title: 'Password Generator', icon: 'assets/settings.png' };
+        Apps.passgen.launch = function() {
+            const winId = `passgen-${Date.now()}`;
+            const win = wm.createWindow('Password Generator', `
+                <div style="padding:14px; color:white; display:flex; flex-direction:column; gap:12px">
+                    <div style="font-size:0.85em; opacity:0.65">Generate secure passwords locally in your browser.</div>
+                    <label style="display:flex; gap:10px; align-items:center">
+                        <span>Length</span>
+                        <input id="${winId}-length" type="range" min="8" max="64" value="20" style="flex:1">
+                        <span id="${winId}-length-value">20</span>
+                    </label>
+                    <label><input type="checkbox" id="${winId}-upper" checked> Uppercase</label>
+                    <label><input type="checkbox" id="${winId}-lower" checked> Lowercase</label>
+                    <label><input type="checkbox" id="${winId}-number" checked> Numbers</label>
+                    <label><input type="checkbox" id="${winId}-symbol" checked> Symbols</label>
+                    <input id="${winId}-output" readonly style="width:100%; background:rgba(0,0,0,0.25); color:white; border:1px solid #333; padding:10px; border-radius:8px; font-family:monospace">
+                    <div style="display:flex; gap:8px">
+                        <button id="${winId}-generate">Generate</button>
+                        <button id="${winId}-copy">Copy</button>
+                    </div>
+                </div>
+            `, 460, 420, 'passgen');
+
+            const length = win.querySelector(`#${winId}-length`);
+            const lengthValue = win.querySelector(`#${winId}-length-value`);
+            const output = win.querySelector(`#${winId}-output`);
+            const charset = {
+                upper: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
+                lower: 'abcdefghijklmnopqrstuvwxyz',
+                number: '0123456789',
+                symbol: '!@#$%^&*()_+-=[]{};:,.<>?'
+            };
+
+            const generate = () => {
+                const selected = [];
+                if (win.querySelector(`#${winId}-upper`).checked) selected.push(charset.upper);
+                if (win.querySelector(`#${winId}-lower`).checked) selected.push(charset.lower);
+                if (win.querySelector(`#${winId}-number`).checked) selected.push(charset.number);
+                if (win.querySelector(`#${winId}-symbol`).checked) selected.push(charset.symbol);
+                if (!selected.length) {
+                    System.notify('Select at least one character set', 'warning');
+                    return;
+                }
+                const pool = selected.join('');
+                const bytes = new Uint32Array(parseInt(length.value, 10));
+                crypto.getRandomValues(bytes);
+                output.value = Array.from(bytes, value => pool[value % pool.length]).join('');
+                System.notify('Password generated', 'success');
+            };
+
+            length.oninput = () => {
+                lengthValue.textContent = length.value;
+            };
+            win.querySelector(`#${winId}-generate`).onclick = generate;
+            win.querySelector(`#${winId}-copy`).onclick = async () => {
+                if (!output.value) generate();
+                try {
+                    await navigator.clipboard.writeText(output.value);
+                    System.notify('Password copied to clipboard', 'success');
+                } catch (err) {
+                    System.notify('Clipboard copy failed', 'error');
+                }
+            };
+            generate();
+        };
+
+        Apps.filesearch = Apps.filesearch || { title: 'File Search', icon: 'assets/folder.png' };
+        Apps.filesearch.launch = function() {
+            const winId = `filesearch-${Date.now()}`;
+            const win = wm.createWindow('File Search', `
+                <div style="padding:14px; color:white; display:flex; flex-direction:column; gap:12px; height:100%">
+                    <input id="${winId}-query" placeholder="Search files or apps..." style="width:100%; background:rgba(0,0,0,0.25); color:white; border:1px solid #333; padding:10px; border-radius:8px">
+                    <div id="${winId}-results" style="flex:1; overflow:auto; display:flex; flex-direction:column; gap:8px"></div>
+                </div>
+            `, 520, 430, 'filesearch');
+
+            const query = win.querySelector(`#${winId}-query`);
+            const results = win.querySelector(`#${winId}-results`);
+
+            const renderResults = () => {
+                const term = query.value.trim().toLowerCase();
+                if (!term) {
+                    results.innerHTML = '<div style="opacity:0.6">Type to search.</div>';
+                    return;
+                }
+
+                const matches = [];
+                Object.keys(Apps).forEach(key => {
+                    const app = Apps[key];
+                    const haystack = `${key} ${app.title || ''}`.toLowerCase();
+                    if (haystack.includes(term)) {
+                        matches.push({ type: 'app', key, title: app.title || key });
+                    }
+                });
+
+                const scanDir = (dir, currentPath) => {
+                    for (const name in dir) {
+                        const value = dir[name];
+                        const nextPath = currentPath === '/' ? `/${name}` : `${currentPath}/${name}`;
+                        if (typeof value === 'object') {
+                            scanDir(value, nextPath);
+                        } else if (name.toLowerCase().includes(term) || String(value).toLowerCase().includes(term)) {
+                            matches.push({ type: 'file', title: name, path: nextPath, content: String(value).slice(0, 120) });
+                        }
+                    }
+                };
+                scanDir(VFS['/'], '/');
+
+                if (!matches.length) {
+                    results.innerHTML = '<div style="opacity:0.6">No matches found.</div>';
+                    return;
+                }
+
+                results.innerHTML = matches.slice(0, 20).map(item => {
+                    if (item.type === 'app') {
+                        return `<div class="search-hit" data-type="app" data-key="${item.key}" style="padding:10px; border-radius:8px; background:rgba(255,255,255,0.04); cursor:pointer">
+                            <div style="font-weight:bold">${item.title}</div>
+                            <div style="font-size:0.8em; opacity:0.6">Application</div>
+                        </div>`;
+                    }
+                    return `<div class="search-hit" data-type="file" data-path="${item.path}" style="padding:10px; border-radius:8px; background:rgba(255,255,255,0.04); cursor:pointer">
+                        <div style="font-weight:bold">${item.title}</div>
+                        <div style="font-size:0.8em; opacity:0.6">${item.path}</div>
+                        <div style="font-size:0.8em; opacity:0.7; margin-top:4px">${item.content}</div>
+                    </div>`;
+                }).join('');
+
+                results.querySelectorAll('.search-hit').forEach(hit => {
+                    hit.onclick = () => {
+                        if (hit.getAttribute('data-type') === 'app') {
+                            Apps[hit.getAttribute('data-key')].launch();
+                        } else {
+                            Apps.editor.launch(hit.getAttribute('data-path'));
+                        }
+                    };
+                });
+            };
+
+            query.oninput = renderResults;
+            renderResults();
+            query.focus();
+        };
+
+        Apps.markdown = Apps.markdown || { title: 'Markdown Preview', icon: 'assets/apexpad.png' };
+        Apps.markdown.launch = function() {
+            const winId = `markdown-${Date.now()}`;
+            const win = wm.createWindow('Markdown Preview', `
+                <div style="display:flex; flex-direction:column; height:100%">
+                    <div style="display:flex; gap:8px; padding:8px; border-bottom:1px solid #333">
+                        <input id="${winId}-title" placeholder="Document title" style="flex:1; background:transparent; border:1px solid #333; color:white; padding:6px; border-radius:6px">
+                        <button id="${winId}-load">Load File</button>
+                    </div>
+                    <div style="display:flex; flex:1; overflow:hidden">
+                        <textarea id="${winId}-source" style="flex:1; background:transparent; border:none; color:white; padding:12px; resize:none; outline:none; font-family:monospace"># ApexOS Markdown
+
+Write **bold** text, *italic* text, and lists here.
+
+- Item 1
+- Item 2</textarea>
+                        <div id="${winId}-preview" style="flex:1; overflow:auto; padding:12px; border-left:1px solid #333; background:rgba(0,0,0,0.2)"></div>
+                    </div>
+                </div>
+            `, 820, 520, 'markdown');
+
+            const source = win.querySelector(`#${winId}-source`);
+            const preview = win.querySelector(`#${winId}-preview`);
+            const title = win.querySelector(`#${winId}-title`);
+
+            const escapeHtml = (value) => value.replace(/[&<>"']/g, ch => ({
+                '&': '&amp;',
+                '<': '&lt;',
+                '>': '&gt;',
+                '"': '&quot;',
+                "'": '&#39;'
+            })[ch]);
+
+            const renderMarkdown = (text) => {
+                let html = escapeHtml(text);
+                html = html.replace(/^###### (.*)$/gm, '<h6>$1</h6>');
+                html = html.replace(/^##### (.*)$/gm, '<h5>$1</h5>');
+                html = html.replace(/^#### (.*)$/gm, '<h4>$1</h4>');
+                html = html.replace(/^### (.*)$/gm, '<h3>$1</h3>');
+                html = html.replace(/^## (.*)$/gm, '<h2>$1</h2>');
+                html = html.replace(/^# (.*)$/gm, '<h1>$1</h1>');
+                html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+                html = html.replace(/\*(.+?)\*/g, '<em>$1</em>');
+                html = html.replace(/`(.+?)`/g, '<code style="background:rgba(255,255,255,0.1); padding:2px 4px; border-radius:4px">$1</code>');
+                html = html.replace(/^\- (.*)$/gm, '<li>$1</li>');
+                html = html.replace(/(<li>.*<\/li>)/s, '<ul>$1</ul>');
+                html = html.replace(/\n\n+/g, '</p><p>');
+                html = html.replace(/\n/g, '<br>');
+                return `<div style="line-height:1.7"><p>${html}</p></div>`;
+            };
+
+            const updatePreview = () => {
+                preview.innerHTML = title.value ? `<h2 style="margin-top:0">${escapeHtml(title.value)}</h2>` : '';
+                preview.innerHTML += renderMarkdown(source.value);
+            };
+
+            source.oninput = updatePreview;
+            title.oninput = updatePreview;
+            win.querySelector(`#${winId}-load`).onclick = () => {
+                const path = prompt('Enter a markdown file path from the VFS');
+                if (!path) return;
+                const content = Kernel.getFile(path);
+                if (content === null) {
+                    System.notify('File not found', 'error');
+                    return;
+                }
+                source.value = String(content);
+                title.value = path.split('/').pop();
+                updatePreview();
+            };
+
+            updatePreview();
+        };
+
+        Apps.colorlab = Apps.colorlab || { title: 'Color Studio', icon: 'assets/paint.png' };
+        Apps.colorlab.launch = function() {
+            const winId = `colorlab-${Date.now()}`;
+            const win = wm.createWindow('Color Studio', `
+                <div style="padding:14px; color:white; display:flex; flex-direction:column; gap:12px; height:100%">
+                    <div style="font-size:0.85em; opacity:0.65">Generate palette swatches and copy common color formats.</div>
+                    <input id="${winId}-picker" type="color" value="#3d5afe" style="width:100%; height:56px; border:none; background:transparent; padding:0">
+                    <div id="${winId}-swatches" style="display:grid; grid-template-columns:repeat(2, 1fr); gap:10px"></div>
+                    <div style="display:flex; gap:8px; flex-wrap:wrap">
+                        <button data-copy="${winId}-hex">Copy Hex</button>
+                        <button data-copy="${winId}-rgb">Copy RGB</button>
+                        <button data-copy="${winId}-css">Copy CSS</button>
+                    </div>
+                    <textarea id="${winId}-css-output" readonly style="width:100%; flex:1; background:rgba(0,0,0,0.25); color:white; border:1px solid #333; padding:10px; border-radius:8px; resize:none"></textarea>
+                </div>
+            `, 520, 440, 'colorlab');
+
+            const picker = win.querySelector(`#${winId}-picker`);
+            const swatches = win.querySelector(`#${winId}-swatches`);
+            const cssOutput = win.querySelector(`#${winId}-css-output`);
+
+            const hexToRgb = (hex) => {
+                const clean = hex.replace('#', '');
+                const value = clean.length === 3
+                    ? clean.split('').map(ch => ch + ch).join('')
+                    : clean;
+                const int = parseInt(value, 16);
+                return {
+                    r: (int >> 16) & 255,
+                    g: (int >> 8) & 255,
+                    b: int & 255
+                };
+            };
+
+            const adjust = (hex, amount) => {
+                const { r, g, b } = hexToRgb(hex);
+                const clamp = (v) => Math.max(0, Math.min(255, v));
+                return `rgb(${clamp(r + amount)}, ${clamp(g + amount)}, ${clamp(b + amount)})`;
+            };
+
+            const render = () => {
+                const { r, g, b } = hexToRgb(picker.value);
+                const variants = [
+                    { label: 'Base', value: picker.value },
+                    { label: 'RGB', value: `rgb(${r}, ${g}, ${b})` },
+                    { label: '+20', value: adjust(picker.value, 20) },
+                    { label: '-20', value: adjust(picker.value, -20) }
+                ];
+                swatches.innerHTML = variants.map(item => `
+                    <div style="border-radius:10px; overflow:hidden; border:1px solid rgba(255,255,255,0.08)">
+                        <div style="height:72px; background:${item.value}"></div>
+                        <div style="padding:8px; font-size:0.85em; background:rgba(255,255,255,0.03)">${item.label}: ${item.value}</div>
+                    </div>
+                `).join('');
+                cssOutput.value = `:root {\n  --accent-color: ${picker.value};\n  --accent-rgb: ${r}, ${g}, ${b};\n}`;
+            };
+
+            picker.oninput = render;
+            win.querySelectorAll('[data-copy]').forEach(btn => {
+                btn.onclick = async () => {
+                    const type = btn.getAttribute('data-copy');
+                    const { r, g, b } = hexToRgb(picker.value);
+                    let value = picker.value;
+                    if (type === `${winId}-rgb`) value = `rgb(${r}, ${g}, ${b})`;
+                    if (type === `${winId}-css`) value = cssOutput.value;
+                    try {
+                        await navigator.clipboard.writeText(value);
+                        System.notify('Color copied', 'success');
+                    } catch (err) {
+                        System.notify('Clipboard copy failed', 'error');
+                    }
+                };
+            });
+
+            render();
+        };
+
         // Robustly add start-menu items and desktop icons (retry until DOM ready).
         (function addNewAppsToUI(){
-            const apps = ['calendar','notesync','ide'];
+            const apps = ['calendar','notesync','ide','pomodoro','passgen','filesearch','markdown','colorlab'];
             let attempts = 0;
             const maxAttempts = 50;
             const doAdd = () => {
@@ -634,8 +1054,15 @@
                             item.setAttribute('tabindex','0');
                             item.setAttribute('role','button');
                             item.style.display='flex'; item.style.alignItems='center';
-                            const icon = document.createElement('img'); icon.src = Apps[key].icon; icon.style.width='24px'; icon.style.height='24px'; icon.style.marginRight='12px'; icon.style.borderRadius='4px';
-                            item.appendChild(icon);
+                            const iconWrap = document.createElement('div');
+                            iconWrap.style.width = '24px';
+                            iconWrap.style.height = '24px';
+                            iconWrap.style.marginRight = '12px';
+                            iconWrap.style.display = 'flex';
+                            iconWrap.style.alignItems = 'center';
+                            iconWrap.style.justifyContent = 'center';
+                            iconWrap.innerHTML = renderAppIcon(Apps[key].icon, Apps[key].title, 24, 14);
+                            item.appendChild(iconWrap);
                             item.appendChild(document.createTextNode(Apps[key].title));
                             item.onclick = () => { try{ Apps[key].launch(); }catch(e){console.error(e);} const sm = document.getElementById('start-menu'); if(sm) sm.classList.add('hidden'); };
                             item.onkeydown = (e) => { if(e.key==='Enter' || e.key===' '){ e.preventDefault(); item.click(); } };
@@ -671,6 +1098,45 @@
         System.openDevTools = Apps.devtools.launch;
         System.openCollaboration = Apps.collaboration.launch;
 
-        console.log('features.js loaded: Extended features and 3 new apps available');
+        console.log('features.js loaded: Extended features and 8 new apps available');
+
+        // Expose a robust ensure-UI function that can be called on boot event
+        System._features_ensureAppsUI = function() {
+            try {
+                const apps = ['calendar','notesync','ide','pomodoro','passgen','filesearch','markdown','colorlab'];
+                const startItems = document.getElementById('start-menu-items');
+                const desktopIcons = document.getElementById('desktop-icons');
+                if (startItems) {
+                    apps.forEach(key => {
+                        if ([...startItems.children].some(c => c.getAttribute && c.getAttribute('data-app') === key)) return;
+                        const item = document.createElement('div');
+                        item.className = 'start-menu-item';
+                        item.setAttribute('data-app', key);
+                        item.setAttribute('tabindex','0');
+                        item.setAttribute('role','button');
+                        item.style.display='flex'; item.style.alignItems='center';
+                        const iconWrap = document.createElement('div');
+                        iconWrap.style.width = '24px';
+                        iconWrap.style.height = '24px';
+                        iconWrap.style.marginRight = '12px';
+                        iconWrap.style.display = 'flex';
+                        iconWrap.style.alignItems = 'center';
+                        iconWrap.style.justifyContent = 'center';
+                        iconWrap.innerHTML = renderAppIcon(Apps[key].icon, Apps[key].title, 24, 14);
+                        item.appendChild(iconWrap);
+                        item.appendChild(document.createTextNode(Apps[key].title));
+                        item.onclick = () => { try{ Apps[key].launch(); }catch(e){console.error(e);} const sm = document.getElementById('start-menu'); if(sm) sm.classList.add('hidden'); };
+                        item.onkeydown = (e) => { if(e.key==='Enter' || e.key===' '){ e.preventDefault(); item.click(); } };
+                        startItems.appendChild(item);
+                    });
+                }
+                if (desktopIcons) {
+                    apps.forEach(k=>{ if (!document.querySelector(`#desktop-icons [data-app='${k}']`)) try{ System.addDesktopIcon(k); }catch(e){} });
+                }
+            } catch(e) { console.error('ensureAppsUI failed', e); }
+        };
+
+        // call on apex:booted
+        document.addEventListener('apex:booted', () => { setTimeout(() => { try { System._features_ensureAppsUI(); } catch(e){} }, 100); });
     });
 })();

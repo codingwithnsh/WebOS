@@ -394,6 +394,9 @@ const Kernel = {
         // Ensure icons are refreshed AFTER desktop is shown
         if (System.refreshDesktopIcons) System.refreshDesktopIcons();
         
+        // Dispatch a custom event so feature modules can finalize UI additions
+        try { document.dispatchEvent(new Event('apex:booted')); } catch(e) { console.warn('apex:booted dispatch failed', e); }
+
         this.startClock();
         System.setupShortcuts();
         System.notify("System booted successfully", "success");
@@ -885,7 +888,7 @@ const System = {
     },
 
     sortIcons() {
-        const appsWithIcons = ["terminal", "browser", "explorer", "taskmgr", "editor", "notes", "calc", "clock", "settings", "snake", "paint", "weather", "media"];
+        const appsWithIcons = ["terminal", "browser", "explorer", "taskmgr", "editor", "notes", "calc", "clock", "settings", "snake", "paint", "weather", "media", "calendar", "notesync", "ide", "pomodoro", "passgen", "filesearch", "markdown", "colorlab"];
         appsWithIcons.forEach(appKey => {
             localStorage.removeItem(`icon-pos-${appKey}`);
         });
