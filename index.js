@@ -3698,6 +3698,9 @@ document.addEventListener('DOMContentLoaded', () => {
     window.Apps = Apps;
     window.System = System;
     window.Kernel = Kernel;
+    window.wm = wm;
+    window.Storage = Storage;
+    window.VFS = VFS;
 
     // Handle Start Menu App Launches
     document.querySelectorAll('.start-menu-item').forEach(item => {
