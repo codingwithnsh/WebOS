@@ -45,7 +45,6 @@ Click on the Launch button [above](#try-it) to start instantly.....
 - Integrated Music Player
 - Task Manager for monitoring running apps
 - Focus Timer, Password Generator, File Search, Markdown Preview, and Color Studio utilities
-- **Advanced Features:** ApexAI Assistant
 - Modern and responsive user interface
 - Runs entirely in the browser with no installation required
 - Completely Open Sourced

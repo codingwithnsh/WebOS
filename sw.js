@@ -1,4 +1,4 @@
-const CACHE_NAME = 'apexos-v1.6.1';
+const CACHE_NAME = 'apexos-v2.0.0';
 const ASSETS = [
   './',
   'index.html',
