@@ -377,16 +377,16 @@ const Kernel = {
         // I hate waiting for boot screens when I'm debugging,
         // so let's skip it if they've already seen it this session.
         const skipBoot = sessionStorage.getItem('apex_booted');
-        const waitMult = skipBoot ? 0.1 : 1;
+        const waitMult = skipBoot ? 0 : 1;
 
         for (const log of this.bootLogs) {
-            await this.sleep((Math.random() * 500 + 200) * waitMult);
+            if (waitMult > 0) await this.sleep((Math.random() * 200 + 100) * waitMult);
             const p = document.createElement('p');
             p.textContent = `> ${log}`;
             logContainer.appendChild(p);
         }
 
-        if (!skipBoot) await this.sleep(1000);
+        if (!skipBoot) await this.sleep(500);
         bootScreen.classList.add('hidden');
         desktop.classList.remove('hidden');
         sessionStorage.setItem('apex_booted', 'true');
@@ -3638,7 +3638,12 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     wm = new WindowManager();
-    Kernel.boot();
+    window.wm = wm;
+    Kernel.boot().catch(err => {
+        console.error("Critical Boot Error:", err);
+        const log = document.getElementById('boot-log');
+        if (log) log.innerHTML += `<div style="color:#ff4444; margin-top:20px; font-weight:bold">BOOT FAILED: ${err.message}</div>`;
+    });
 
     // Start Menu Toggle
     const startBtn = document.querySelector('.start-btn');
@@ -3694,49 +3699,83 @@ document.addEventListener('DOMContentLoaded', () => {
         ctxMenu.classList.add('hidden');
     });
 
-    // Make Apps global so onclick in HTML works
+    window.wm = wm;
+    window.VFS = VFS;
     window.Apps = Apps;
     window.System = System;
     window.Kernel = Kernel;
-    window.wm = wm;
     window.Storage = Storage;
-    window.VFS = VFS;
 
     // Handle Start Menu App Launches
-    document.querySelectorAll('.start-menu-item').forEach(item => {
-        const appName = item.getAttribute('data-app');
-        item.setAttribute('tabindex', '0');
-        item.setAttribute('role', 'button');
-        if (Apps[appName]) {
-            const icon = document.createElement('img');
-            icon.src = Apps[appName].icon;
-            icon.style.width = '24px';
-            icon.style.height = '24px';
-            icon.style.marginRight = '12px';
-            icon.style.borderRadius = '4px';
+    const renderStartMenu = () => {
+        const startItems = document.getElementById('start-menu-items');
+        if (!startItems) return;
+        startItems.innerHTML = '';
+        
+        Object.keys(Apps).forEach(appName => {
+            const app = Apps[appName];
+            const item = document.createElement('div');
+            item.className = 'start-menu-item';
+            item.setAttribute('data-app', appName);
+            item.setAttribute('tabindex', '0');
+            item.setAttribute('role', 'button');
             item.style.display = 'flex';
             item.style.alignItems = 'center';
-            item.prepend(icon);
-        }
-        item.onclick = () => {
-            if (Apps[appName]) Apps[appName].launch();
-            startMenu.classList.add('hidden');
-        };
-        item.onkeydown = (e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                item.click();
+            
+            const icon = document.createElement('div');
+            icon.style.marginRight = '12px';
+            icon.style.width = '24px';
+            icon.style.height = '24px';
+            icon.style.display = 'flex';
+            icon.style.alignItems = 'center';
+            icon.style.justifyContent = 'center';
+            
+            if (app.icon && (app.icon.endsWith('.png') || app.icon.endsWith('.svg'))) {
+                icon.innerHTML = `<img src="${app.icon}" style="width:24px; height:24px; border-radius:4px">`;
+            } else {
+                icon.innerHTML = `<span style="font-size:18px">${app.icon || '⚙️'}</span>`;
             }
-        };
-    });
+            
+            item.appendChild(icon);
+            item.appendChild(document.createTextNode(app.title || appName));
+            
+            item.onclick = (e) => {
+                e.stopPropagation();
+                if (app.launch) app.launch();
+                startMenu.classList.add('hidden');
+            };
+            
+            item.onkeydown = (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    item.click();
+                }
+            };
+            
+            startItems.appendChild(item);
+        });
+    };
+
+    System.renderStartMenu = renderStartMenu;
+    renderStartMenu();
 
     // Desktop Icons
     const desktopIcons = document.getElementById('desktop-icons');
-    const appsWithIcons = ["terminal", "browser", "explorer", "taskmgr", "editor", "notes", "calc", "clock", "settings", "snake", "paint", "weather", "media"];
+    if (!System.appsWithIcons) {
+        System.appsWithIcons = ["terminal", "browser", "explorer", "taskmgr", "editor", "notes", "calc", "clock", "settings", "snake", "paint", "weather", "media"];
+    }
     
+    System.addDesktopIcon = function(appKey) {
+        if (!System.appsWithIcons.includes(appKey)) {
+            System.appsWithIcons.push(appKey);
+            refreshDesktopIcons();
+        }
+    };
+
     const refreshDesktopIcons = () => {
+        if (!desktopIcons) return;
         desktopIcons.innerHTML = '';
-        appsWithIcons.forEach((appKey, index) => {
+        System.appsWithIcons.forEach((appKey, index) => {
             const app = Apps[appKey];
             const icon = document.createElement('div');
             icon.className = 'desktop-icon';
@@ -3817,17 +3856,13 @@ document.addEventListener('DOMContentLoaded', () => {
             desktopIcons.appendChild(icon);
             console.log(`Rendered icon: ${appKey} at ${icon.style.left}, ${icon.style.top}`);
         });
-        console.log(`Finished rendering ${appsWithIcons.length} icons. Container height: ${desktopIcons.offsetHeight}`);
+        console.log(`Finished rendering ${System.appsWithIcons.length} icons. Container height: ${desktopIcons.offsetHeight}`);
     };
 
     System.refreshDesktopIcons = refreshDesktopIcons;
 
     // Initial render
-    if (document.readyState === 'complete') {
-        refreshDesktopIcons();
-    } else {
-        window.addEventListener('load', refreshDesktopIcons);
-    }
+    // Consistently handled by Kernel.boot() to avoid flickering
     
     // Message listener for proxied browser navigation
     window.addEventListener('message', (e) => {
@@ -3860,9 +3895,6 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         }
     });
-    
-    // Ensure icons are correctly placed after a short delay for layout calculation
-    setTimeout(refreshDesktopIcons, 500);
     
     window.addEventListener('resize', () => {
         refreshDesktopIcons();

@@ -94,7 +94,7 @@
         // --- App Store ---
         Apps.appstore = Apps.appstore || {};
         Apps.appstore.title = 'App Store';
-        Apps.appstore.icon = 'assets/appstore.png';
+        Apps.appstore.icon = '🛒';
         Apps.appstore.launch = function() {
             const installed = Kernel.Registry.get('HKCU\\Software\\InstalledApps', {}) || {};
             let html = `<div style="padding:12px; color:white"><h3>App Store</h3><div style="display:grid; grid-template-columns:repeat(auto-fill,minmax(160px,1fr)); gap:10px; margin-top:10px">`;
@@ -465,7 +465,7 @@
         } catch(e){ console.error('Failed to load scheduler from registry', e); }
 
         // --- New apps: Calendar, Notes Sync, Mini IDE ---
-        Apps.calendar = Apps.calendar || { title: 'Calendar', icon: 'assets/calendar.svg' };
+        Apps.calendar = Apps.calendar || { title: 'Calendar', icon: 'assets/calendar.png' };
         Apps.calendar.launch = function() {
             const evts = Kernel.Registry.get('HKCU\\Calendar\\Events', {}) || {};
             let now = new Date();
@@ -511,7 +511,7 @@
             renderMonth();
         };
 
-        Apps.notesync = Apps.notesync || { title: 'Notes Sync', icon: 'assets/notesync.svg' };
+        Apps.notesync = Apps.notesync || { title: 'Notes Sync', icon: 'assets/note-sync.png' };
         Apps.notesync.launch = function() {
             (async () => {
                 try {
@@ -580,7 +580,7 @@
             })();
         };
 
-        Apps.ide = Apps.ide || { title: 'Mini IDE', icon: 'assets/ide.svg' };
+        Apps.ide = Apps.ide || { title: 'Mini IDE', icon: 'assets/mini-ide.png' };
         Apps.ide.launch = function() {
             (async ()=>{
                 try { if (!Kernel.getDirObj('/home/user/ide')) await Kernel.makeDir('/home/user/ide'); } catch(e){}
@@ -625,7 +625,7 @@
             })();
         };
 
-        Apps.pomodoro = Apps.pomodoro || { title: 'Focus Timer', icon: 'assets/clock.png' };
+        Apps.pomodoro = Apps.pomodoro || { title: 'Focus Timer', icon: 'assets/foucus-timer.png' };
         Apps.pomodoro.launch = function() {
             const winId = `pomodoro-${Date.now()}`;
             const saved = Kernel.Registry.get('HKCU\\Software\\Pomodoro', {
@@ -738,7 +738,7 @@
             });
         };
 
-        Apps.passgen = Apps.passgen || { title: 'Password Generator', icon: 'assets/settings.png' };
+        Apps.passgen = Apps.passgen || { title: 'Password Generator', icon: 'assets/pwd-generator.png' };
         Apps.passgen.launch = function() {
             const winId = `passgen-${Date.now()}`;
             const win = wm.createWindow('Password Generator', `
@@ -804,7 +804,7 @@
             generate();
         };
 
-        Apps.filesearch = Apps.filesearch || { title: 'File Search', icon: 'assets/folder.png' };
+        Apps.filesearch = Apps.filesearch || { title: 'File Search', icon: 'assets/file-search.png' };
         Apps.filesearch.launch = function() {
             const winId = `filesearch-${Date.now()}`;
             const win = wm.createWindow('File Search', `
@@ -881,7 +881,7 @@
             query.focus();
         };
 
-        Apps.markdown = Apps.markdown || { title: 'Markdown Preview', icon: 'assets/apexpad.png' };
+        Apps.markdown = Apps.markdown || { title: 'Markdown Preview', icon: 'assets/markdown-preview.png' };
         Apps.markdown.launch = function() {
             const winId = `markdown-${Date.now()}`;
             const win = wm.createWindow('Markdown Preview', `
@@ -955,7 +955,7 @@ Write **bold** text, *italic* text, and lists here.
             updatePreview();
         };
 
-        Apps.colorlab = Apps.colorlab || { title: 'Color Studio', icon: 'assets/paint.png' };
+        Apps.colorlab = Apps.colorlab || { title: 'Color Studio', icon: 'assets/colour-studio.png' };
         Apps.colorlab.launch = function() {
             const winId = `colorlab-${Date.now()}`;
             const win = wm.createWindow('Color Studio', `
@@ -1032,66 +1032,16 @@ Write **bold** text, *italic* text, and lists here.
             render();
         };
 
-        // Robustly add start-menu items and desktop icons (retry until DOM ready).
-        (function addNewAppsToUI(){
-            const apps = ['calendar','notesync','ide','pomodoro','passgen','filesearch','markdown','colorlab'];
-            let attempts = 0;
-            const maxAttempts = 50;
-            const doAdd = () => {
-                attempts++;
-                const startItems = document.getElementById('start-menu-items');
-                const desktopIcons = document.getElementById('desktop-icons');
-                let done = true;
+        // Automatically add apps to UI
+        const appsToAdd = ['calendar','notesync','ide','pomodoro','passgen','filesearch','markdown','colorlab'];
+        appsToAdd.forEach(key => {
+            if (Apps[key] && !System.appsWithIcons.includes(key)) {
+                System.appsWithIcons.push(key);
+            }
+        });
 
-                if (startItems) {
-                    try {
-                        apps.forEach(key => {
-                            // avoid duplicate menu entries
-                            if ([...startItems.children].some(c => c.getAttribute && c.getAttribute('data-app') === key)) return;
-                            const item = document.createElement('div');
-                            item.className = 'start-menu-item';
-                            item.setAttribute('data-app', key);
-                            item.setAttribute('tabindex','0');
-                            item.setAttribute('role','button');
-                            item.style.display='flex'; item.style.alignItems='center';
-                            const iconWrap = document.createElement('div');
-                            iconWrap.style.width = '24px';
-                            iconWrap.style.height = '24px';
-                            iconWrap.style.marginRight = '12px';
-                            iconWrap.style.display = 'flex';
-                            iconWrap.style.alignItems = 'center';
-                            iconWrap.style.justifyContent = 'center';
-                            iconWrap.innerHTML = renderAppIcon(Apps[key].icon, Apps[key].title, 24, 14);
-                            item.appendChild(iconWrap);
-                            item.appendChild(document.createTextNode(Apps[key].title));
-                            item.onclick = () => { try{ Apps[key].launch(); }catch(e){console.error(e);} const sm = document.getElementById('start-menu'); if(sm) sm.classList.add('hidden'); };
-                            item.onkeydown = (e) => { if(e.key==='Enter' || e.key===' '){ e.preventDefault(); item.click(); } };
-                            startItems.appendChild(item);
-                        });
-                    } catch(e){ console.error('Failed to add start menu items', e); }
-                } else done = false;
-
-                if (desktopIcons) {
-                    try {
-                        apps.forEach(k=>{
-                            if (!document.querySelector(`#desktop-icons [data-app='${k}']`)) {
-                                System.addDesktopIcon(k);
-                            }
-                        });
-                    } catch(e){ console.error('Failed adding desktop icons', e); }
-                } else done = false;
-
-                // Wrap refreshDesktopIcons to preserve our icons across refreshes
-                if (typeof System.refreshDesktopIcons === 'function' && !System._features_icons_wrapped) {
-                    const orig = System.refreshDesktopIcons;
-                    System.refreshDesktopIcons = function(){ try{ orig(); }catch(e){console.error(e);} setTimeout(()=>{ apps.forEach(k=>{ if (!document.querySelector(`#desktop-icons [data-app='${k}']`)) try{ System.addDesktopIcon(k); }catch(e){} }); }, 80); };
-                    System._features_icons_wrapped = true;
-                }
-
-                if (!done && attempts < maxAttempts) setTimeout(doAdd, 100);
-            };
-            doAdd();
-        })();
+        if (System.renderStartMenu) System.renderStartMenu();
+        if (System.refreshDesktopIcons) System.refreshDesktopIcons();
 
         // Final small UX helpers
         System.openAppStore = Apps.appstore.launch;
@@ -1100,43 +1050,10 @@ Write **bold** text, *italic* text, and lists here.
 
         console.log('features.js loaded: Extended features and 8 new apps available');
 
-        // Expose a robust ensure-UI function that can be called on boot event
-        System._features_ensureAppsUI = function() {
-            try {
-                const apps = ['calendar','notesync','ide','pomodoro','passgen','filesearch','markdown','colorlab'];
-                const startItems = document.getElementById('start-menu-items');
-                const desktopIcons = document.getElementById('desktop-icons');
-                if (startItems) {
-                    apps.forEach(key => {
-                        if ([...startItems.children].some(c => c.getAttribute && c.getAttribute('data-app') === key)) return;
-                        const item = document.createElement('div');
-                        item.className = 'start-menu-item';
-                        item.setAttribute('data-app', key);
-                        item.setAttribute('tabindex','0');
-                        item.setAttribute('role','button');
-                        item.style.display='flex'; item.style.alignItems='center';
-                        const iconWrap = document.createElement('div');
-                        iconWrap.style.width = '24px';
-                        iconWrap.style.height = '24px';
-                        iconWrap.style.marginRight = '12px';
-                        iconWrap.style.display = 'flex';
-                        iconWrap.style.alignItems = 'center';
-                        iconWrap.style.justifyContent = 'center';
-                        iconWrap.innerHTML = renderAppIcon(Apps[key].icon, Apps[key].title, 24, 14);
-                        item.appendChild(iconWrap);
-                        item.appendChild(document.createTextNode(Apps[key].title));
-                        item.onclick = () => { try{ Apps[key].launch(); }catch(e){console.error(e);} const sm = document.getElementById('start-menu'); if(sm) sm.classList.add('hidden'); };
-                        item.onkeydown = (e) => { if(e.key==='Enter' || e.key===' '){ e.preventDefault(); item.click(); } };
-                        startItems.appendChild(item);
-                    });
-                }
-                if (desktopIcons) {
-                    apps.forEach(k=>{ if (!document.querySelector(`#desktop-icons [data-app='${k}']`)) try{ System.addDesktopIcon(k); }catch(e){} });
-                }
-            } catch(e) { console.error('ensureAppsUI failed', e); }
-        };
-
-        // call on apex:booted
-        document.addEventListener('apex:booted', () => { setTimeout(() => { try { System._features_ensureAppsUI(); } catch(e){} }, 100); });
+        // Refresh UI on boot event
+        document.addEventListener('apex:booted', () => { 
+            if (System.renderStartMenu) System.renderStartMenu();
+            if (System.refreshDesktopIcons) System.refreshDesktopIcons();
+        });
     });
 })();
